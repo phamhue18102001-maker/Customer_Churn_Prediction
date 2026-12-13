@@ -57,7 +57,7 @@ class ChurnPredictionDB:
             return response.data[0] if response.data else None
 
         except Exception as e:
-            print(f"❌ Database Error (save_prediction): {e}")
+            print(f"ERROR: Database save_prediction failed: {e}")
             return None  # Graceful mode – API vẫn trả về kết quả dự đoán
 
     @staticmethod
@@ -67,7 +67,7 @@ class ChurnPredictionDB:
             response = supabase.table("applications").select("*").eq("id", id).execute()
             return response.data[0] if response.data else None
         except Exception as e:
-            print(f"❌ Database Error (get_detail): {e}")
+            print(f"ERROR: Database get_detail failed: {e}")
             return None
 
     @staticmethod
@@ -82,7 +82,7 @@ class ChurnPredictionDB:
         
            return result.count if hasattr(result, 'count') and result.count is not None else 0
         except Exception as e:
-           print(f"⚠️ Không đếm được total_records: {e}")
+           print(f"WARNING: Count total failed: {e}")
            return 0
 
     @staticmethod
@@ -103,7 +103,7 @@ class ChurnPredictionDB:
             )
             return response.data or []
         except Exception as e:
-            print(f"❌ Database Error (get_history): {e}")
+            print(f"ERROR: Database get_history failed: {e}")
             return []
 
 

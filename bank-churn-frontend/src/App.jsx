@@ -15,7 +15,8 @@ ChartJS.register(
   RadialLinearScale, ArcElement,
 );
 
-const API_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:8000";
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const API_KEY = import.meta.env.VITE_APP_API_KEY || "";
 const months = ["T1","T2","T3","T4","T5","T6","T7","T8","T9","T10","T11","T12"];
 
 // ─── API SEARCH — gọi backend /customer/{id} thay vì đọc CSV ─────────────────
@@ -654,7 +655,7 @@ const CustomerForm = ({ onSubmit, animating }) => {
   const validate = () => {
     const e = {};
     if (!form.age || Number(form.age)<18 || Number(form.age)>100) e.age="18–100";
-    if (!form.creditScore || Number(form.creditScore)<300 || Number(form.creditScore)>900) e.creditScore="300–900";
+    if (!form.creditScore || Number(form.creditScore)<300 || Number(form.creditScore)>850) e.creditScore="300–850";
     return e;
   };
 
@@ -685,7 +686,7 @@ const CustomerForm = ({ onSubmit, animating }) => {
     { title:"Thông tin cơ bản", fields:[
       ["Age *", <>{inp("age",{type:"number",placeholder:"18–100",min:18,max:100})}{errors.age&&<span className="cf-err">{errors.age}</span>}</>],
       ["Gender", <select className="cf-input cf-select" value={form.gender} onChange={e=>set("gender",e.target.value)}><option>Male</option><option>Female</option></select>],
-      ["Credit Score *", <>{inp("creditScore",{type:"number",placeholder:"300–900"})}{errors.creditScore&&<span className="cf-err">{errors.creditScore}</span>}</>],
+      ["Credit Score *", <>{inp("creditScore",{type:"number",placeholder:"300–850",min:300,max:850})}{errors.creditScore&&<span className="cf-err">{errors.creditScore}</span>}</>],
       ["Tenure (months)", inp("tenure_months",{type:"number",placeholder:"e.g. 24"})],
     ]},
     { title:"Tài chính", fields:[
@@ -899,22 +900,67 @@ export default function App() {
   const [searchQuery,   setSearchQuery]   = useState("");
   const [dbLoaded] = useState(true); // Không cần load CSV nữa, backend phục vụ trực tiếp
 
-  const handleAnalyze = (payload) => {
+  const handleAnalyze = async (payload) => {
     setExiting(true);
-    setTimeout(() => {
-      setLoading(true);
+    setLoading(true);
+
+    const apiPayload = {
+      CreditScore: Number(payload.creditScore ?? 650),
+      Gender: payload.gender ?? "Male",
+      Age: Number(payload.age ?? 35),
+      Balance: Number(payload.balance ?? 75000),
+      NumOfProducts: Number(payload.numOfProducts ?? 2),
+      HasCrCard: Number(payload.hasCrCard ?? 1),
+      IsActiveMember: Number(payload.isActiveMember ?? 1),
+      EstimatedSalary: Number(payload.estimatedSalary ?? 60000),
+      tenure_months: Number(payload.tenure_months ?? 24),
+      days_since_last_login: Number(payload.days_since_last_login ?? 30),
+      days_since_last_txn: Number(payload.days_since_last_txn ?? 30),
+      login_count_3m: Number(payload.login_count_3m ?? 12),
+      login_count_1m: Number(payload.login_count_1m ?? 4),
+      txn_count_3m: Number(payload.txn_count_3m ?? 12),
+      txn_count_1m: Number(payload.txn_count_1m ?? 4),
+      avg_txn_amount_3m: Number(payload.avg_txn_amount_3m ?? 350),
+      std_txn_amount_3m: Number(payload.std_txn_amount_3m ?? 120),
+      balance_change_pct: Number(payload.balance_change_pct ?? 0),
+      complaint_count: Number(payload.complaint_count ?? 0),
+    };
+
+    try {
+      const res = await fetch(`${API_URL}/predict`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": API_KEY,
+        },
+        body: JSON.stringify(apiPayload),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail || `Prediction API returned ${res.status}`);
+      }
+      const result = await res.json();
+      const resultForm = {
+        ...payload,
+        _customerId: payload._customerId || null,
+        _riskLevel: result.risk_level,
+        _recommendation: result.recommendation,
+        _warningFlags: result.warning_flags || [],
+        _txnDropRatio: result.txn_drop_ratio,
+        _txnTrendPct: result.txn_trend_pct,
+      };
+      setPredForm(resultForm);
+      setPredScore(Math.round(result.churn_probability * 100));
       setExiting(false);
+      setLoading(false);
       setTimeout(() => {
-        const risk = computeRisk(payload);
-        setPredForm(payload);
-        setPredScore(risk);
-        setLoading(false);
-        // Scroll to predict section after result loads
-        setTimeout(() => {
-          document.querySelector(".predict-section")?.scrollIntoView({ behavior: "smooth" });
-        }, 100);
-      }, 1500);
-    }, 650);
+        document.querySelector(".predict-section")?.scrollIntoView({ behavior: "smooth" });
+      }, 100);
+    } catch (err) {
+      setExiting(false);
+      setLoading(false);
+      setError(`Không thể dự đoán: ${err.message}`);
+    }
   };
 
   const handleBack = () => {
@@ -927,7 +973,7 @@ export default function App() {
     if (e?.preventDefault) e.preventDefault();
     // Đọc từ cả 2 state (navbar dùng searchQuery, section dưới dùng searchInput)
     const query = (searchInput || searchQuery).trim().toUpperCase();
-    console.log("🔍 handleSearch fired | searchInput:", searchInput, "| searchQuery:", searchQuery, "| query:", query, "| URL:", `${API_URL}/customer/${query}`);
+    console.log("handleSearch:", query, `${API_URL}/customer/${query}`);
     if (!query) { setError("Vui lòng nhập ID khách hàng (VD: CUST_00001)."); return; }
 
     setError(null);
@@ -935,7 +981,9 @@ export default function App() {
 
     try {
       // Gọi /customer/{id} → 12 snapshot + prediction từng tháng từ XGBoost
-      const res = await fetch(`${API_URL}/customer/${query}`);
+      const res = await fetch(`${API_URL}/customer/${query}`, {
+        headers: { "X-API-Key": API_KEY },
+      });
 
       if (res.status === 404) {
         setError(`Không tìm thấy "${query}". Kiểm tra lại ID (VD: CUST_00001).`);
