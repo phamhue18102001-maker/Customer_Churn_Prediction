@@ -1202,35 +1202,50 @@ export default function App() {
       {/* ===== SUMMARY ===== */}
       <section className="summary-section">
         <div className="summary-container">
-          <h2>Summary of the Year</h2>
-          <div className="summary-grid">
-            <div className="summary-card">
-              <h4>Churn Trends</h4>
-              <p>Từ <strong>{analysis.first3Months}%</strong> → <strong>{analysis.last3Months}%</strong></p>
-              <p style={{marginTop:10,color:analysis.yoyChange>0?"#ff7200":"#28a745"}}>
-                {analysis.yoyChange>0?"Tăng":"Giảm"} <strong>{Math.abs(analysis.yoyChange)}%</strong> so với đầu năm
-              </p>
+          <div className="summary-heading">
+            <div>
+              <span className="summary-eyebrow">Yearly overview</span>
+              <h2>Summary of the Year</h2>
             </div>
-            <div className="summary-card">
-              <h4>Deposits</h4>
-              <p>Tháng: <strong>{analysis.depositChange>0?"+":""}{analysis.depositChange}%</strong> so với tháng trước</p>
-              <p style={{marginTop:10,fontSize:12,color:"#ccc"}}>
-                {defaultBankData.deposit[10]} tỷ → {defaultBankData.deposit[11]} tỷ
-              </p>
-            </div>
-            <div className="summary-card">
-              <h4>Churn Tháng Này</h4>
-              <p style={{color:analysis.changePercent>0?"#ff7200":"#28a745"}}>
-                <strong style={{fontSize:24}}>{analysis.currentMonth}%</strong>
-              </p>
-              <p style={{marginTop:10,fontSize:12}}>
-                {analysis.changePercent>0?"Tăng":"Giảm"} {Math.abs(analysis.changePercent)}% so với tháng trước
-              </p>
-            </div>
-            <div className="summary-card">
-              <h4>Churn Range</h4>
-              <p>Thấp: <strong>{analysis.minChurn}%</strong> | Cao: <strong>{analysis.maxChurn}%</strong></p>
-              <p style={{marginTop:10,color:"#ccc",fontSize:12}}>Range: {analysis.maxChurn-analysis.minChurn}%</p>
+            <p>Baseline 12 tháng · cập nhật theo dữ liệu khách hàng hiện tại</p>
+          </div>
+
+          <div className="summary-layout">
+            <article className="summary-spotlight">
+              <div className="summary-spotlight-copy">
+                <span className="summary-label">Năm nay đang có</span>
+                <strong className="summary-value">{analysis.currentMonth}%</strong>
+                <p>Monthly turnover · tháng gần nhất</p>
+              </div>
+              <div className="summary-trend">
+                <span>{analysis.changePercent>0?"Tăng":"Giảm"} {Math.abs(analysis.changePercent)}%</span>
+                <div className="summary-trend-track">
+                  <div style={{width:`${Math.min(100,Math.max(8,analysis.currentMonth*6))}%`}} />
+                </div>
+                <small>So với tháng trước</small>
+              </div>
+            </article>
+
+            <div className="summary-metrics">
+              <article className="summary-metric">
+                <span className="summary-metric-label">Churn trend</span>
+                <strong>{analysis.first3Months}% <i>→</i> {analysis.last3Months}%</strong>
+                <p className={analysis.yoyChange>0?"summary-negative":"summary-positive"}>
+                  {analysis.yoyChange>0?"Đang tăng":"Đang giảm"} {Math.abs(analysis.yoyChange)}% trong năm
+                </p>
+              </article>
+
+              <article className="summary-metric">
+                <span className="summary-metric-label">Deposits</span>
+                <strong>{data.deposit[11]} <i>Tỷ</i></strong>
+                <p>{analysis.depositChange>0?"+":""}{analysis.depositChange}% so với tháng trước</p>
+              </article>
+
+              <article className="summary-metric">
+                <span className="summary-metric-label">Churn range</span>
+                <strong>{analysis.minChurn}% <i>—</i> {analysis.maxChurn}%</strong>
+                <p>Biên động {analysis.maxChurn-analysis.minChurn}% trong 12 tháng</p>
+              </article>
             </div>
           </div>
         </div>
