@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 import joblib
@@ -20,9 +20,15 @@ app = FastAPI(
     )
 )
 
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173").split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -51,12 +57,21 @@ try:
     df_latest = df.groupby("CustomerId").last().reset_index()
     PANEL_LATEST = df_latest.set_index("CustomerId").to_dict("index")
 
-    print(f"✅ Loaded Panel: {len(PANEL_ALL):,} customers x 12 snapshots")
+    print(f"OK: Loaded Panel: {len(PANEL_ALL):,} customers x 12 snapshots")
 except Exception as e:
-    print(f"⚠️ Không load được panel data: {e}")
+    print(f"WARNING: Panel data not loaded: {e}")
     PANEL_ALL = None
     PANEL_LATEST = None
 # =======================================================================
+
+
+def require_api_key(x_api_key: str = Header(default="", alias="X-API-Key")):
+    expected = os.getenv("APP_API_KEY")
+    if not expected:
+        raise HTTPException(status_code=503, detail="APP_API_KEY chưa được cấu hình")
+    if x_api_key != expected:
+        raise HTTPException(status_code=401, detail="API key không hợp lệ")
+
 
 @app.get("/")
 def root():
@@ -101,7 +116,7 @@ def health():
     }
 
 
-@app.post("/predict")
+@app.post("/predict", dependencies=[Depends(require_api_key)])
 async def predict(application: PredictRequestSchema):
     """
     Dự đoán churn cho 1 khách hàng.
@@ -140,7 +155,7 @@ async def predict(application: PredictRequestSchema):
 
     return result
 
-@app.get("/predict_by_customer_id/{customer_id}")
+@app.get("/predict_by_customer_id/{customer_id}", dependencies=[Depends(require_api_key)])
 async def predict_by_customer_id(customer_id: str):
     """Dự đoán churn cho snapshot MỚI NHẤT của khách hàng."""
     if PANEL_LATEST is None:
@@ -200,7 +215,7 @@ async def predict_by_customer_id(customer_id: str):
     }
 
 
-@app.get("/customer/{customer_id}")
+@app.get("/customer/{customer_id}", dependencies=[Depends(require_api_key)])
 async def get_customer_timeline(customer_id: str):
     """
     Trả về toàn bộ 12 tháng của 1 khách hàng kèm churn prediction cho từng tháng.
@@ -332,7 +347,7 @@ async def get_customer_timeline(customer_id: str):
         "timeline":        timeline,
     }
 
-@app.get("/applications")
+@app.get("/applications", dependencies=[Depends(require_api_key)])
 def get_history(page: int = 1, limit: int = 10):
     """Lấy lịch sử dự đoán (phân trang)."""
     data = ChurnPredictionDB.get_history(page=page, limit=limit)
@@ -342,7 +357,7 @@ def get_history(page: int = 1, limit: int = 10):
         "has_next": page * limit < total}
 
 
-@app.get("/applications/{id}")
+@app.get("/applications/{id}", dependencies=[Depends(require_api_key)])
 def get_detail(id: str):
     """Lấy chi tiết 1 bản ghi dự đoán."""
     data = ChurnPredictionDB.get_detail(id)
@@ -351,7 +366,7 @@ def get_detail(id: str):
     return data
 
 
-@app.get("/model-info")
+@app.get("/model-info", dependencies=[Depends(require_api_key)])
 def model_info():
     """Thông tin model và feature engineering đang chạy."""
     try:
@@ -398,3 +413,5 @@ def model_info():
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
+    ##uvicorn backend.main:app --reload
+

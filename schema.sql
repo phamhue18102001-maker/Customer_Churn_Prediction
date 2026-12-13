@@ -1,4 +1,5 @@
 -- ==============================================================================
+DROP TABLE IF EXISTS applications CASCADE;
 -- 1. TẠO BẢNG
 -- ==============================================================================
 CREATE TABLE IF NOT EXISTS applications (
@@ -13,6 +14,12 @@ CREATE TABLE IF NOT EXISTS applications (
 );
 
 -- ==============================================================================
+-- 2. IDempotent migrations for prediction monitoring
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS model_version TEXT;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS threshold_used FLOAT;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS actual_will_churn BOOLEAN;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS outcome_recorded_at TIMESTAMPTZ;
+
 -- 2. TẠO INDEX (Tối ưu hóa truy vấn)
 -- ==============================================================================
 CREATE INDEX IF NOT EXISTS idx_applications_created_at
@@ -41,23 +48,11 @@ CREATE TRIGGER trigger_update_applications_updated_at
     EXECUTE FUNCTION update_updated_at_column();
 
 -- ==============================================================================
--- 4. BẢO MẬT: ROW LEVEL SECURITY (RLS) & POLICIES
--- ==============================================================================
--- Bật RLS cho bảng
+-- 4. BẢO MẬT: backend only
 ALTER TABLE applications ENABLE ROW LEVEL SECURITY;
 
--- Tạo một Policy duy nhất bao trùm cả quyền xem, thêm, sửa, xóa cho tất cả (public)
--- (Policy này đã thay thế cho cả 2 policy cũ của bạn để tránh trùng lặp)
-CREATE POLICY "Enable full access for all (public)" 
-ON applications 
-FOR ALL 
-TO public 
-USING (true) 
-WITH CHECK (true);
+DROP POLICY IF EXISTS "Enable full access for all (public)" ON applications;
+REVOKE ALL ON applications FROM anon;
+REVOKE ALL ON applications FROM authenticated;
 
--- ==============================================================================
--- 5. PHÂN QUYỀN (GRANTS)
--- ==============================================================================
--- Đảm bảo các role anon (chưa đăng nhập) và authenticated (đã đăng nhập) có quyền trên schema
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon;
+-- Supabase service_role bypasses RLS and is used only by the backend.

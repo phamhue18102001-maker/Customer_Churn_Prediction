@@ -13,7 +13,12 @@ SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
 
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+supabase: Client | None = None
+if SUPABASE_URL and SUPABASE_KEY:
+    try:
+        supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+    except Exception as exc:
+        print(f"WARNING: Supabase init failed: {exc}")
 
 class ChurnPredictionDB:
     """
@@ -35,6 +40,8 @@ class ChurnPredictionDB:
         - Để DB tự generate id + created_at + updated_at (trigger)
         - Không cần import uuid, không set timestamp thủ công
         """
+        if supabase is None:
+            return None
         try:
             record = {
 

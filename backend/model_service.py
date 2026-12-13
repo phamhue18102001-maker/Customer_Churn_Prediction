@@ -15,15 +15,43 @@ def ensure_models(model_dir: str = "models"):
     ]
     missing = [f for f in required if not os.path.exists(os.path.join(model_dir, f))]
     if missing:
-        print(f"⚠️  Thiếu file: {missing}")
+        print(f"WARNING: Missing files: {missing}")
         print("   Export từ notebook: joblib.dump(bst, 'models/best_model.pkl')")
         print("                       joblib.dump(preprocessor, 'models/preprocessor.pkl')")
         print("                       joblib.dump(chosen_threshold, 'models/optimal_threshold.pkl')")
     else:
-        print(f"✅ Model files OK trong '{model_dir}'")
+        print(f"OK: Model files found in '{model_dir}'")
 
 
 class ChurnModelService:
+    FEATURE_COLUMNS = [
+        "days_since_last_login",
+        "days_since_last_txn",
+        "txn_trend_pct",
+        "login_trend_pct",
+        "txn_drop_ratio",
+        "login_drop_ratio",
+        "txn_count_3m",
+        "avg_txn_amount_3m",
+        "std_txn_amount_3m",
+        "login_count_3m",
+        "login_per_day_3m",
+        "balance_change_pct",
+        "Balance",
+        "balance_to_salary",
+        "Age",
+        "tenure_months",
+        "NumOfProducts",
+        "IsActiveMember",
+        "CreditScore",
+        "spend_to_income",
+        "complaint_count",
+        "high_balance_low_txn",
+        "complaint_and_inactive",
+        "Gender_Male",
+        "data_set",
+    ]
+
     """
     Service dự đoán churn dùng XGBoost (bst từ notebook Data_churn_customer).
 
@@ -45,6 +73,7 @@ class ChurnModelService:
         self.model        = None
         self.preprocessor = None
         self.threshold    = 0.5
+        self.feature_columns = self.FEATURE_COLUMNS
         self._model_type  = "xgboost"  # XGBoost native (xgb.Booster)
 
         try:
@@ -52,9 +81,11 @@ class ChurnModelService:
             self.preprocessor = joblib.load(os.path.join(model_dir, "preprocessor.pkl"))
             t_path = os.path.join(model_dir, "optimal_threshold.pkl")
             self.threshold = float(joblib.load(t_path)) if os.path.exists(t_path) else 0.5
-            print(f"✅ XGBoost loaded | threshold={self.threshold:.4f}")
+            fc_path = os.path.join(model_dir, "feature_columns.pkl")
+            self.feature_columns = joblib.load(fc_path) if os.path.exists(fc_path) else self.FEATURE_COLUMNS
+            print(f"OK: XGBoost loaded | threshold={self.threshold:.4f}")
         except FileNotFoundError as e:
-            print(f"❌ Không tìm thấy model: {e}")
+            print(f"ERROR: Model not found: {e}")
 
     # ──────────────────────────────────────────────────────────────────────────
     # FEATURE ENGINEERING — tái tạo Bước 3 + 4 của Data_churn_customer.ipynb
@@ -73,6 +104,18 @@ class ChurnModelService:
           - Categorical: Gender (preprocessor sẽ OHE)
         """
         df = pd.DataFrame([d])
+        required_fields = {
+            "CreditScore", "Gender", "Age", "Balance", "NumOfProducts",
+            "HasCrCard", "IsActiveMember", "EstimatedSalary", "tenure_months",
+            "days_since_last_login", "days_since_last_txn", "login_count_3m",
+            "login_count_1m", "txn_count_3m", "txn_count_1m",
+            "avg_txn_amount_3m", "std_txn_amount_3m", "balance_change_pct",
+            "complaint_count",
+        }
+        missing = sorted(required_fields.difference(d))
+        if missing:
+            raise KeyError(f"Thiếu field bắt buộc: {', '.join(missing)}")
+
 
         # ── [R] Recency (đã là raw input, giữ nguyên) ──────────────
         # days_since_last_login, days_since_last_txn → trực tiếp từ input
@@ -145,46 +188,7 @@ class ChurnModelService:
         # đã học cột này. Gán giá trị "PRED" (hoặc "TRAIN") để tránh missing column.
         df["data_set"] = "TRAIN"
 
-        # ── Sắp xếp đúng thứ tự feature list từ notebook ────────────
-        # Thứ tự phải khớp với X_train.columns lúc preprocessor.fit_transform()
-        ALL_FEATURES = [
-            # [R] Recency
-            "days_since_last_login",
-            "days_since_last_txn",
-            # [T] Trend
-            "txn_trend_pct",
-            "login_trend_pct",
-            # [D] Drop
-            "txn_drop_ratio",
-            "login_drop_ratio",
-            # [B] Rolling
-            "txn_count_3m",
-            "avg_txn_amount_3m",
-            "std_txn_amount_3m",
-            "login_count_3m",
-            "login_per_day_3m",
-            # Balance
-            "balance_change_pct",
-            "Balance",
-            "balance_to_salary",
-            # Profile
-            "Age",
-            "tenure_months",
-            "NumOfProducts",
-            "IsActiveMember",
-            "CreditScore",
-            # Other
-            "spend_to_income",
-            "complaint_count",
-            "high_balance_low_txn",
-            "complaint_and_inactive",
-            # Categorical (đã OHE bằng get_dummies trước fit)
-            "Gender_Male",
-            # Meta col notebook quên drop trước khi fit preprocessor
-            "data_set",
-        ]
-
-        return df[ALL_FEATURES]
+        return df[self.FEATURE_COLUMNS]
 
     # ──────────────────────────────────────────────────────────────────────────
     def predict_churn(self, input_data: dict) -> dict:
@@ -196,7 +200,8 @@ class ChurnModelService:
         # XGBoost native cần xgb.DMatrix
         try:
             import xgboost as xgb
-            X_prep = self.preprocessor.transform(df_feat)
+            X_model = df_feat[self.feature_columns]
+            X_prep = self.preprocessor.transform(X_model)
             dmat   = xgb.DMatrix(X_prep)
             churn_probability = float(self.model.predict(dmat)[0])
         except Exception as e:
